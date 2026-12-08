@@ -2,27 +2,28 @@
 
 ## Architecture
 
-- The root package `odoo` is the SDK. `Client.Call` posts named parameters to
+- The root package `odoo` exposes the SDK and its Go examples. The implementation and unit tests
+  live in [`internal/odoo`](../internal/odoo). `Client.Call` posts named parameters to
   `/json/2/<model>/<method>` with a bearer API key and optional `X-Odoo-Database` header; typed
   helpers (`SearchProducts`, `SearchProductCategories`, `SearchSaleOrders`, `SearchPartners`,
   `CreateSaleOrder`, `CreateProduct`, `CreateProductCategory`, `CreatePartner`, and their `Get*`
   counterparts) are built on it, plus `GetProductStock`, `ListStockLocations`, `ListCountries`,
   `ListPartnerTags`, `SetProductStock`, the `Update*`/`SetProductActive`/`SetPartnerActive` writes,
   `UpsertPartnerByRef`, `ConfirmSaleOrder`/`CancelSaleOrder`, and the variant helpers in
-  `variants.go` (`AddProductVariants` and the attribute, value and line creators), and the
-  read-only `OrderPickings`/`OrderInvoices`/`OrderPayments` in `fulfillment.go`, plus
-  `ValidatePicking` in `picking.go`. `pricelists.go` reads price lists, rules and partner assignments,
-  and creates price lists and fixed-price product or variant rules. Record updates share helpers in
-  `write.go`; there is no exported generic write or delete, and only products and partners can be
-  archived.
+  `internal/odoo/variants.go` (`AddProductVariants` and the attribute, value and line creators),
+  the read-only `OrderPickings`/`OrderInvoices`/`OrderPayments` in `internal/odoo/fulfillment.go`,
+  and `ValidatePicking` in `internal/odoo/picking.go`. `internal/odoo/pricelists.go` reads price lists,
+  rules and partner assignments, and creates price lists and fixed-price product or variant rules.
+  Record updates share helpers in `internal/odoo/write.go`. The SDK exposes archival operations
+  for products and partners.
 - `oca/helpdesk` wraps `*odoo.Client` with OCA core ticket lifecycle, metadata, attachment,
   message, follower and activity operations. Its typed delete methods are explicit and never
   retried. The `helpdesk` CLI exposes these operations. Core ticket reads work without the
   optional sale/product addons; callers opt into those fields. ID reads include archived tickets.
   Customer and agent comments use `message_type=comment`; the `mail.mt_comment`/`mail.mt_note`
   subtype distinguishes public replies from internal notes. See [helpdesk.md](helpdesk.md).
-- `cmd/odoo-cli` only parses arguments and prints JSON; reusable API behavior belongs in the root
-  package.
+- `cmd/odoo-cli` parses arguments and prints JSON. Reusable API behavior lives in `internal/odoo`
+  and is available through the root package.
 - `cmd/odoo-sync` exports products, BOMs and partners from one Odoo database and imports them into
   another, through the `products`, `boms` and `partners` command groups. Products and BOMs match
   variants by `default_code`; partners match by `ref`, `vat` and `email`. It uses

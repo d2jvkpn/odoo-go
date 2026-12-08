@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,7 @@ func TestExampleRequestFilesMatchTypes(t *testing.T) {
 		"examples/sale-order.json": &CreateSaleOrderRequest{},
 	} {
 		t.Run(file, func(t *testing.T) {
-			data, err := os.ReadFile(file)
+			data, err := os.ReadFile(filepath.Join("..", "..", file))
 			require.NoError(t, err)
 
 			decoder := json.NewDecoder(bytes.NewReader(data))

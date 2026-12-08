@@ -16,7 +16,9 @@ copying products, BOMs and partners between databases.
 ├── README.md             — usage: CLI examples, the Go API, errors, retries
 ├── Makefile              — help and build targets; binaries go to target/
 ├── go.mod                — Go module definition (`github.com/d2jvkpn/odoo-go`)
-├── *.go                  — package `odoo`: client, config and every API call; tests beside them as `*_test.go`
+├── odoo.go               — public SDK entry point; public examples are in root test files
+├── internal/             — private SDK packages
+│   └── odoo/             — client, configuration, model APIs, and unit tests
 ├── cmd/                  — `main` entry points; arguments and output only, reusable behavior in package `odoo`
 │   ├── odoo-cli/         — queries and writes: products, boms, orders, partners, stock, helpdesk
 │   └── odoo-sync/        — exports and imports products, BOMs and partners between Odoo databases
