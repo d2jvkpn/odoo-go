@@ -101,6 +101,8 @@ the default `-empty-code reject` import policy will refuse them.
   covers a product or a component without a code: `skip` skips that BOM and archives no BOM of its
   product, since the target copy of a skipped BOM cannot be judged.
 - `-sale-ok all` (default) imports every template; `only` imports templates with `sale_ok` set.
+- `--add-missing-variants` extends existing product templates when only some of their variant
+  codes match. See [Adding missing variants](#adding-missing-variants).
 - `-no-create-deps` fails instead of creating missing units, categories, attributes and values.
 - `-map-out file.csv` writes a CSV with the columns default_code, source_variant_id,
   target_variant_id and target_template_id. Use it to translate ids that another system stored from
@@ -113,9 +115,32 @@ options are described under [Partners](#partners).
 
 The importer plans the whole import first and stops, writing nothing, on any of these: a variant
 without `default_code` (unless skipped), a `default_code` twice in the file, one code matching
-several target variants, only some variants of a template existing in the target, variants of one
+several target variants, a partial variant match without `--add-missing-variants`, variants of one
 template belonging to different target templates, a missing unit of measure, and (with
 `-no-create-deps`) a missing category, attribute or value.
+
+## Adding missing variants
+
+Use `--add-missing-variants` with `products import` to add missing variants to existing templates.
+Begin with a preview and review the variant codes, attribute combinations and exclusion rules:
+
+```sh
+target/odoo-sync products import -target configs/target.yaml -in data/products.json \
+  --add-missing-variants -dry-run
+```
+
+One or more codes must identify the same target template. Each existing variant must agree with
+the file's attribute combination. An uncoded variant can receive the file's code when its full
+combination matches uniquely. Existing codes and variant IDs are preserved. If a template lacks
+an entire attribute line, its existing variants must share one value for that attribute so Odoo
+can attach it before adding the other choices.
+
+For a file template with two attributes, the importer adds exclusion rules for pairs absent from
+the file so Odoo generates only listed combinations. Incomplete combinations with three or more
+attributes are rejected because an omitted combination does not identify which pair to exclude.
+Conflicting target values or exclusion rules stop the import before writes. As with other imports,
+a later API error can leave earlier steps applied. Rerun with the same option to plan again from
+the current target state.
 
 ## Existing records
 

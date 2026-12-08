@@ -35,11 +35,12 @@ const (
 
 // importOptions are the import flags the planner honors.
 type importOptions struct {
-	EmptyCode    string // emptyCodeReject or emptyCodeSkip
-	SaleOK       string // saleOKAll or saleOKOnly
-	NoCreateDeps bool   // a missing category, attribute or value is an error
-	NoProducts   bool   // plan no templates (a BOM-only import)
-	BOMs         bool   // plan the file's BOMs
+	EmptyCode          string // emptyCodeReject or emptyCodeSkip
+	SaleOK             string // saleOKAll or saleOKOnly
+	NoCreateDeps       bool   // a missing category, attribute or value is an error
+	NoProducts         bool   // plan no templates (a BOM-only import)
+	BOMs               bool   // plan the file's BOMs
+	AddMissingVariants bool
 }
 
 // Diff is one field that differs between the file and the target.
@@ -68,6 +69,7 @@ type TemplatePlan struct {
 	PriceExtras []PriceExtraPlan
 	Variants    []VariantPlan
 	SetActive   *bool
+	AddVariants *variantAdditionPlan
 }
 
 // Creates reports whether the template does not exist in the target.
@@ -75,7 +77,7 @@ func (t TemplatePlan) Creates() bool { return t.TargetID == 0 }
 
 // Changes reports whether an existing template needs any write.
 func (t TemplatePlan) Changes() bool {
-	if len(t.Diffs) > 0 || len(t.PriceExtras) > 0 || t.SetActive != nil {
+	if len(t.Diffs) > 0 || len(t.PriceExtras) > 0 || t.SetActive != nil || t.AddVariants != nil {
 		return true
 	}
 	for _, v := range t.Variants {
@@ -137,6 +139,9 @@ func buildPlan(f *CatalogFile, snap *Snapshot, opt importOptions) (*Plan, []stri
 	)
 	plan.NewUoMs, problems = planUnits(f, snap, opt)
 	snap = plannedUnits(snap, plan.NewUoMs)
+	if !opt.AddMissingVariants {
+		snap.VariantLayouts = nil
+	}
 
 	for _, v := range snap.Variants {
 		if v.DefaultCode != "" {
@@ -170,7 +175,7 @@ func buildPlan(f *CatalogFile, snap *Snapshot, opt importOptions) (*Plan, []stri
 			problems = append(problems, tproblems...)
 			continue
 		}
-		if tp.Creates() {
+		if tp.Creates() || tp.AddVariants != nil {
 			if aproblems := attributeProblems(t, label, snap); len(aproblems) > 0 {
 				problems = append(problems, aproblems...)
 				continue
@@ -196,6 +201,7 @@ func buildPlan(f *CatalogFile, snap *Snapshot, opt importOptions) (*Plan, []stri
 			}
 		}
 	}
+	problems = append(problems, overlappingAdditions(plan.Templates)...)
 	plan.NewCategories = missingCategories(wantCats, snap.Categories)
 	plan.NewAttributes = sortedKeys(newAttrs)
 	for attr, names := range newVals {
@@ -290,6 +296,7 @@ func planTemplate(
 		problems                 []string
 		matches                  = make([]odoo.CatalogVariant, len(t.Variants))
 		existing                 int
+		first                    odoo.CatalogVariant
 		fileActive, targetActive bool
 	)
 
@@ -306,6 +313,9 @@ func planTemplate(
 		}
 		if len(found) == 1 {
 			matches[i] = found[0]
+			if existing == 0 {
+				first = found[0]
+			}
 			existing++
 		}
 	}
@@ -318,21 +328,33 @@ func planTemplate(
 		}
 		return tp, nil
 	}
-	if existing != len(t.Variants) {
+	if existing != len(t.Variants) && snap.VariantLayouts == nil {
 		return tp, []string{fmt.Sprintf(
 			"%s: %d of %d variants exist in the target; refusing to merge", label, existing, len(t.Variants),
 		)}
 	}
-	tp.TargetID = matches[0].Template.ID
+	tp.TargetID = first.Template.ID
 	for _, m := range matches {
-		if m.Template.ID != tp.TargetID {
+		if m.ID != 0 && m.Template.ID != tp.TargetID {
 			return tp, []string{label + ": its variants belong to different templates in the target"}
 		}
 	}
-	tp.Diffs = templateDiffs(t, matches[0])
+	tp.Diffs = templateDiffs(t, first)
+	if existing != len(t.Variants) {
+		var err error
+		tp.AddVariants, err = planVariantAdditions(t, matches, snap)
+		if err != nil {
+			return tp, []string{label + ": " + err.Error()}
+		}
+	}
 	for i, v := range t.Variants {
 		tv := matches[i]
 		vp := VariantPlan{File: v, TargetID: tv.ID}
+		fileActive = fileActive || v.Active
+		if tv.ID == 0 {
+			tp.Variants = append(tp.Variants, vp)
+			continue
+		}
 		if v.Barcode != "" && v.Barcode != string(tv.Barcode) {
 			vp.Diffs = append(vp.Diffs, Diff{fieldBarcode, string(tv.Barcode), v.Barcode})
 		}
@@ -342,7 +364,6 @@ func planTemplate(
 		if !sameNumber(v.Volume, tv.Volume) {
 			vp.Diffs = append(vp.Diffs, Diff{fieldVolume, formatNumber(tv.Volume), formatNumber(v.Volume)})
 		}
-		fileActive = fileActive || v.Active
 		targetActive = targetActive || tv.Active
 		tp.Variants = append(tp.Variants, vp)
 	}
@@ -352,7 +373,7 @@ func planTemplate(
 			// Odoo restores every variant together with the template, so the ones the file keeps
 			// archived must be archived again afterwards.
 			for i := range tp.Variants {
-				if !tp.Variants[i].File.Active {
+				if tp.Variants[i].TargetID != 0 && !tp.Variants[i].File.Active {
 					off := false
 					tp.Variants[i].SetActive = &off
 				}
@@ -360,7 +381,7 @@ func planTemplate(
 		}
 	} else if fileActive {
 		for i := range tp.Variants {
-			if tp.Variants[i].File.Active != matches[i].Active {
+			if matches[i].ID != 0 && tp.Variants[i].File.Active != matches[i].Active {
 				want := tp.Variants[i].File.Active
 				tp.Variants[i].SetActive = &want
 			}
@@ -452,6 +473,15 @@ func printPlan(w io.Writer, p *Plan) {
 			fmt.Fprintf(w, "update %s (target %d)\n", label, t.TargetID)
 			for _, d := range t.Diffs {
 				fmt.Fprintf(w, "  %s: %q -> %q\n", d.Field, d.Old, d.New)
+			}
+			if t.AddVariants != nil {
+				for _, v := range t.AddVariants.Missing {
+					fmt.Fprintf(w, "  add variant %q (%s)\n", v.DefaultCode, variantKey(v.Values))
+				}
+				for _, pair := range t.AddVariants.NewExclusions {
+					fmt.Fprintf(w, "  exclude combination %s=%s, %s=%s\n",
+						pair[0].Attribute, pair[0].Value, pair[1].Attribute, pair[1].Value)
+				}
 			}
 			for _, e := range t.PriceExtras {
 				fmt.Fprintf(w, "  price_extra %s=%s: %s -> %s\n", e.Attribute, e.Value, formatNumber(e.Old), formatNumber(e.New))

@@ -16,6 +16,7 @@ import (
 
 // fakeTarget records every write as a string and answers reads from canned data.
 type fakeTarget struct {
+	targetAPI    // optional calls used only by plans that add missing variants
 	calls        []string
 	generated    map[int][]odoo.Product // template ID -> the variants Odoo generates
 	values       map[int]odoo.ProductAttributeValue

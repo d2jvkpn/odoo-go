@@ -18,23 +18,26 @@ type snapshotAPI interface {
 // SnapAttribute is a target attribute. Values holds its active values by name; ArchivedValues the
 // names of its archived ones, which a new template cannot use.
 type SnapAttribute struct {
-	ID             int
-	CreateVariant  string
-	Archived       bool
-	Values         map[string]int
-	ArchivedValues map[string]bool
+	ID              int
+	CreateVariant   string
+	Archived        bool
+	Values          map[string]int
+	ArchivedValues  map[string]bool
+	DuplicateNames  bool
+	DuplicateValues map[string]bool
 }
 
 // Snapshot is everything the planner needs to know about the target, as plain data.
 type Snapshot struct {
-	Categories    map[string]int                     // full path -> product.category ID
-	Attributes    map[string]SnapAttribute           // attribute name -> attribute
-	UoMs          map[string]int                     // unit name -> uom.uom ID
-	UnitDetails   map[string]odoo.SyncUoM            // unit name -> conversion definition
-	DuplicateUoMs map[string]bool                    // names that identify multiple target units
-	Variants      []odoo.CatalogVariant              // active and archived
-	Values        map[int]odoo.ProductAttributeValue // template attribute value ID -> value, for Variants
-	BOMs          []odoo.BOM                         // active and archived, with lines; nil unless requested
+	Categories     map[string]int                     // full path -> product.category ID
+	Attributes     map[string]SnapAttribute           // attribute name -> attribute
+	UoMs           map[string]int                     // unit name -> uom.uom ID
+	UnitDetails    map[string]odoo.SyncUoM            // unit name -> conversion definition
+	DuplicateUoMs  map[string]bool                    // names that identify multiple target units
+	Variants       []odoo.CatalogVariant              // active and archived
+	Values         map[int]odoo.ProductAttributeValue // template attribute value ID -> value, for Variants
+	BOMs           []odoo.BOM                         // active and archived, with lines; nil unless requested
+	VariantLayouts map[int]*odoo.CatalogVariantLayout // set only by --add-missing-variants
 }
 
 // loadSnapshot reads the target. It only reads. BOMs are read only when withBOMs is set, so a
@@ -69,8 +72,15 @@ func loadSnapshot(ctx context.Context, api snapshotAPI, withBOMs bool) (*Snapsho
 			ID: a.ID, CreateVariant: a.CreateVariant, Archived: !a.Active,
 			Values: make(map[string]int), ArchivedValues: make(map[string]bool),
 		}
+		_, sa.DuplicateNames = snap.Attributes[a.Name]
 		for _, v := range a.Values {
 			if v.Active {
+				if _, duplicate := sa.Values[v.Name]; duplicate {
+					if sa.DuplicateValues == nil {
+						sa.DuplicateValues = make(map[string]bool)
+					}
+					sa.DuplicateValues[v.Name] = true
+				}
 				sa.Values[v.Name] = v.ID
 			} else {
 				sa.ArchivedValues[v.Name] = true

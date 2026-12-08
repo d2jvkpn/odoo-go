@@ -159,6 +159,41 @@ const bomVariantJSON = `{"id":%d,"product_tmpl_id":[%d,"x"],"name":"x","default_
 	`"categ_id":[8,"水果"],"sale_ok":true,"is_storable":true,"type":"consu","uom_id":[1,"kg"],"description_sale":false,` +
 	`"barcode":false,"weight":0.0,"volume":0.0,"product_template_variant_value_ids":[],"active":true}`
 
+func TestImportAddsMissingVariantsOnlyWithFlag(t *testing.T) {
+	var (
+		writes []string
+		out    bytes.Buffer
+	)
+	variant := `[{"id":33,"product_tmpl_id":[22,"x"],"name":"x","default_code":"A","active":true}]`
+	target := fakeOdoo(t, map[string]string{
+		"/json/2/product.product/search_read":                      variant,
+		"/json/2/product.attribute/search_read":                    `[]`,
+		"/json/2/product.attribute.value/search_read":              `[]`,
+		"/json/2/uom.uom/search_read":                              `[]`,
+		"/json/2/product.category/search_read":                     `[]`,
+		"/json/2/product.template.attribute.line/search_read":      `[]`,
+		"/json/2/product.template.attribute.value/search_read":     `[]`,
+		"/json/2/product.template.attribute.exclusion/search_read": `[]`,
+	}, &writes)
+	file := CatalogFile{Format: formatVersion, Section: "products", Templates: []FileTemplate{{
+		SourceID: 11, Name: "x", AttributeLines: []FileAttrLine{{
+			Attribute: "Size", Values: []FileAttrValue{{Name: "Small"}, {Name: "Large"}},
+		}}, Variants: []FileVariant{
+			{SourceID: 1, DefaultCode: "A", Values: map[string]string{"Size": "Small"}, Active: true},
+			{SourceID: 2, DefaultCode: "B", Values: map[string]string{"Size": "Large"}, Active: true},
+		},
+	}}}
+	path := filepath.Join(t.TempDir(), "products.json")
+	require.NoError(t, writeCatalogFile(path, &file))
+	args := []string{"products", "import", "-target", writeConnection(t, "target.yaml", target), "-in", path, "-dry-run"}
+	require.Error(t, run(context.Background(), args, &out))
+	assert.Contains(t, out.String(), "refusing to merge")
+	out.Reset()
+	require.NoError(t, run(context.Background(), append(args, "--add-missing-variants"), &out))
+	assert.Contains(t, out.String(), `add variant "B"`)
+	assert.Empty(t, writes)
+}
+
 func variantsJSON(rows ...[3]any) string {
 	parts := make([]string, 0, len(rows))
 	for _, r := range rows {

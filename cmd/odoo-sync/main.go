@@ -18,7 +18,7 @@ const usage = `Usage:
   odoo-sync products export -source source.yaml[:section] -out products.json
   odoo-sync products check  -in products.json [-target target.yaml[:section]] [-empty-code reject|skip]
                             [-sale-ok all|only] [-no-create-deps]
-  odoo-sync products import -target target.yaml[:section] -in products.json [-dry-run] [-empty-code reject|skip]
+  odoo-sync products import -target target.yaml[:section] -in products.json [-dry-run] [-empty-code reject|skip] [--add-missing-variants]
                             [-sale-ok all|only] [-no-create-deps] [-map-out map.csv]
   odoo-sync boms export|check|import   same flags as products, without -sale-ok and -map-out
   odoo-sync partners export -source source.yaml[:section] -out partners.json [--infer-country-from-state]
@@ -235,6 +235,7 @@ func runImport(ctx context.Context, section string, args []string, out io.Writer
 		saleOK       *string
 		noCreateDeps *bool
 		mapOut       *string
+		addVariants  *bool
 		client       *odoo.Client
 		f            *CatalogFile
 		snap         *Snapshot
@@ -254,6 +255,9 @@ func runImport(ctx context.Context, section string, args []string, out io.Writer
 	emptyCode = flags.String("empty-code", emptyCodeReject, "variants without default_code: reject or skip")
 	saleOK = flags.String("sale-ok", saleOKAll, "which templates to import: all or only (sale_ok)")
 	noCreateDeps = flags.Bool("no-create-deps", false, "fail instead of creating missing categories and attributes")
+	if section == "products" {
+		addVariants = flags.Bool("add-missing-variants", false, "add missing variants to unambiguously matched templates")
+	}
 	mapOut = flags.String("map-out", "", "write the source-to-target variant mapping to this CSV file")
 	if err = flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -294,6 +298,12 @@ func runImport(ctx context.Context, section string, args []string, out io.Writer
 		return err
 	}
 	opt.EmptyCode, opt.SaleOK, opt.NoCreateDeps = *emptyCode, *saleOK, *noCreateDeps
+	if addVariants != nil && *addVariants {
+		opt.AddMissingVariants = true
+		if err = loadRepairLayouts(ctx, client, f, snap, opt); err != nil {
+			return err
+		}
+	}
 	plan, problems = buildPlan(f, snap, opt)
 	if len(problems) > 0 {
 		return reportProblems(out, problems)

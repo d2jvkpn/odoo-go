@@ -26,6 +26,10 @@ type targetAPI interface {
 	SetVariantPriceExtra(ctx context.Context, templateValueID int, extra float64) error
 	UpdateProductTemplate(ctx context.Context, id int, patch odoo.TemplatePatch) error
 	UpdateVariantFields(ctx context.Context, id int, patch odoo.VariantPatch) error
+	ReadCatalogVariantLayout(ctx context.Context, templateID int) (*odoo.CatalogVariantLayout, error)
+	FindCatalogVariantCodes(ctx context.Context, codes []string) ([]odoo.CatalogVariant, error)
+	AddCatalogAttributeOptions(ctx context.Context, templateID int, additions []odoo.CatalogAttributeAddition, generate bool) error
+	CreateCatalogVariantExclusions(ctx context.Context, templateID int, pairs [][2]int) error
 	SetProductActive(ctx context.Context, id int, active bool) error
 	SetProductTemplateActive(ctx context.Context, id int, active bool) error
 	CreateBOM(ctx context.Context, in odoo.CreateBOMRequest) (int, error)
@@ -279,6 +283,9 @@ func (a *applier) createAttributes(ctx context.Context, p *Plan) error {
 func (a *applier) applyTemplate(ctx context.Context, tp TemplatePlan) error {
 	if tp.Creates() {
 		return a.createTemplate(ctx, tp)
+	}
+	if tp.AddVariants != nil {
+		return a.addMissingVariants(ctx, tp)
 	}
 	return a.updateTemplate(ctx, tp)
 }
