@@ -30,6 +30,7 @@ copying products, BOMs and partners between databases.
 │   ├── modules.md        — Odoo modules each feature needs
 │   └── order-flow.md     — placing orders with several shipping addresses
 ├── examples/             — sample request files and the matching CLI output, checked by tests
+├── scripts/              — standalone scripts for Odoo maintenance
 ├── configs/              — local connection configs, `local.yaml` (git-ignored)
 ├── data/                 — temporary files: manual test inputs and exports (git-ignored)
 ├── target/               — build output (git-ignored)
